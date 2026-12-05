@@ -131,3 +131,14 @@ ruby rt { font-size: 14px; }
 .yomi { font-size: 26px; }
 .hist { font-size: 16px; max-height: 240px; overflow-y: auto; }
 .hist div { border-bottom: 1px solid #999; padding: 4px 0; }
+
+.tag { display: inline-block; border: 2px solid #000; border-radius: 8px; padding: 0 8px; font-size: 16px; margin-left: 6px; vertical-align: middle; }
+/* 滑桿 */
+.slider { display: flex; flex-direction: column; gap: 4px; }
+.slider .row { gap: 12px; }
+.slider .sl-val { margin-left: auto; font-size: 20px; }
+.slider button { min-width: 52px; min-height: 48px; padding: 4px; font-size: 24px; }
+input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 48px; background: transparent; margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 12px; background: #fff; border: 3px solid #000; border-radius: 8px; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 38px; height: 38px; border-radius: 50%; background: #000; border: 3px solid #fff; box-shadow: 0 0 0 2px #000; margin-top: -16px; }
+#rvbody section canvas { display: block; }

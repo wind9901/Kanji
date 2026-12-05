@@ -30,6 +30,7 @@ if not os.path.exists(src_path):
             keep[c] = {'s': v['strokes'], 'on': v.get('readings_on') or [], 'kun': v.get('readings_kun') or []}
     json.dump(keep, open(src_path, 'w', encoding='utf8'), ensure_ascii=False, indent=0)
 src = json.load(open(src_path, encoding='utf8'))
+WORDS = json.load(open(os.path.join(HERE, 'words.json'), encoding='utf8'))
 
 grade_of = {}
 for g, lst in grades.items():
@@ -93,6 +94,9 @@ for g in range(1, 7):
         info = src[c]
         kun = [r for r in info['kun'] if not r.startswith('-') and not r.endswith('-')]
         plain_kun = [r for r in kun if '.' not in r and all('ぁ' <= x <= 'ゖ' for x in r)]
+        # 只保留常用的單字訓讀（例：山＝やま ○、午＝うま ×）
+        k1 = WORDS['kun1'].get(c)
+        plain_kun = [k1] if k1 in plain_kun else []
         on = [hira2kata(r) for r in info['on'] if not r.startswith('-') and not r.endswith('-')]
         disp = []
         for r in kun[:3]:
@@ -103,19 +107,19 @@ for g in range(1, 7):
         y = plain_kun[0] if plain_kun else (on_h[0] if on_h else kun[0].split('.')[0] if kun else '')
         add({'id': 'k:' + c, 'k': 'k', 't': c, 'r': '・'.join(disp), 'g': g,
              'p': plain_kun[0] if plain_kun else '', 'y': y.replace('-', '')})
-    # 送り仮名
+    # 送り仮名：KANJIDIC 的訓讀（か.う）且是 JMdict 常用詞（例：食べる、買う）
     for c in grades[g]:
         n = 0
         for r in src[c]['kun']:
             if r.startswith('-') or r.endswith('-') or '.' not in r:
                 continue
             stem, okuri = r.split('.', 1)
-            if not okuri or len(okuri) > 3 or not all('ぁ' <= x <= 'ゖ' for x in okuri):
-                continue
             word = c + okuri
+            if WORDS['okuri'].get(word, [None])[0] != stem + okuri:
+                continue
             add({'id': 'w:' + word, 'k': 'w', 't': word, 'r': stem + okuri, 'g': g, 'p': stem + okuri, 'y': stem + okuri})
             n += 1
-            if n >= 2:
+            if n >= 3:
                 break
 
 for g, lst in COMPOUNDS.items():
@@ -125,6 +129,43 @@ for g, lst in COMPOUNDS.items():
             print('WARN compound skipped', g, word, mg)
             continue
         add({'id': 'c:' + word, 'k': 'c', 't': word, 'r': reading, 'g': g, 'p': reading, 'y': reading})
+
+# JMdict 常用熟語（tools/build_words.py 產生）
+words_path = os.path.join(HERE, 'words.json')
+if os.path.exists(words_path):
+    for word, (reading, g) in sorted(WORDS['compounds'].items(), key=lambda x: x[1][1]):
+        add({'id': 'c:' + word, 'k': 'c', 't': word, 'r': reading, 'g': g, 'p': reading, 'y': reading})
+
+def kata2hira(s):
+    return ''.join(chr(ord(ch) - 0x60) if 'ァ' <= ch <= 'ヶ' else ch for ch in s)
+DAK = dict(zip('かきくけこさしすせそたちつてとはひふへほ', 'がぎぐげござじずぜぞだぢづでどばびぶべぼ'))
+HAN = dict(zip('はひふへほ', 'ぱぴぷぺぽ'))
+def on_variants(r):
+    r = kata2hira(r).replace('-', '')
+    out = {r}
+    if len(r) >= 2 and r[-1] in 'つちくき':
+        out.add(r[:-1] + 'っ')
+    for v in list(out):
+        if v[0] in DAK: out.add(DAK[v[0]] + v[1:])
+        if v[0] in HAN: out.add(HAN[v[0]] + v[1:])
+    return out
+# o：熟語中每個字是否用音讀（'1'/'0'），用來把「訓讀單字」和「音讀熟語」配對出題
+for it in items:
+    if it['k'] != 'c':
+        continue
+    flags, pos = '', 0
+    for ch in it['t']:
+        ons = set()
+        for r in src.get(ch, {}).get('on', []):
+            ons |= on_variants(r)
+        hit = next((v for v in sorted(ons, key=len, reverse=True) if it['r'].startswith(v, pos)), None)
+        if hit:
+            flags += '1'; pos += len(hit)
+        else:
+            flags += '0'
+            # 找不到就粗略地往後移一個字的長度
+            pos += max(1, round((len(it['r']) - pos) / max(1, len(it['t']) - len(flags) + 1)))
+    it['o'] = flags
 
 sentences = {}
 for g, lst in SENTENCES.items():
