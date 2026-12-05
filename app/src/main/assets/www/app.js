@@ -1,0 +1,648 @@
+// かんじノート — 主程式
+'use strict';
+
+/* ---------- 資料 ---------- */
+const D = window.KDATA;
+const ITEM = new Map(D.items.map(i => [i.id, i]));
+const SENT = new Map();
+for (const g in D.sentences) for (const s of D.sentences[g]) SENT.set(s.id, s);
+const PUNCT = new Set('。、！？「」・'.split(''));
+
+/* ---------- 儲存 ---------- */
+const Store = {
+  get(k) { try { return window.AndroidStore ? AndroidStore.get(k) : localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { window.AndroidStore ? AndroidStore.set(k, v) : localStorage.setItem(k, v); } catch (e) {} },
+};
+function defaults() {
+  return {
+    v: 1,
+    cfg: { grade: 1, review: true, kana: true, practiceN: 30, testN: 15, reps: 10, allowance: 100, pass: 80,
+           pin: '0000', input: 'auto', penSeen: false },
+    pet: null, stats: {}, day: null, history: [], log: [],
+  };
+}
+function load() {
+  try {
+    const s = JSON.parse(Store.get('kanjinote'));
+    if (s && s.v) { const d = defaults(); Object.assign(d, s); d.cfg = Object.assign(defaults().cfg, s.cfg || {}); return d; }
+  } catch (e) {}
+  return defaults();
+}
+let S = load();
+const save = () => Store.set('kanjinote', JSON.stringify(S));
+
+/* ---------- 小工具 ---------- */
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+function today(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 86400000); }
+const isKana = (i) => i.k === 'h' || i.k === 't';
+const stat = (id) => S.stats[id] || (S.stats[id] = { pn: 0, ps: null, pd: null, tn: 0, tw: 0, lw: false });
+
+function wsample(cands, wfn, n, taken = new Set()) {
+  const out = [];
+  let list = cands.filter(c => !taken.has(c.id)).map(c => ({ c, w: Math.max(0.01, wfn(c)) }));
+  while (out.length < n && list.length) {
+    let tot = 0; for (const x of list) tot += x.w;
+    let r = Math.random() * tot, k = 0;
+    while (k < list.length - 1 && (r -= list[k].w) > 0) k++;
+    out.push(list[k].c); taken.add(list[k].c.id); list.splice(k, 1);
+  }
+  return out;
+}
+
+/* ---------- 出題 ---------- */
+function pools() {
+  const g = S.cfg.grade;
+  return {
+    main: D.items.filter(i => !isKana(i) && i.g === g),
+    review: S.cfg.review ? D.items.filter(i => !isKana(i) && i.g < g) : [],
+    kana: S.cfg.kana ? D.items.filter(isKana) : [],
+  };
+}
+function practiceWeight(i) {
+  const st = S.stats[i.id], t = today();
+  if (!st) return 2.5;
+  let w = 1 + 5 * (st.tw / (st.tn + 1)) + (st.lw ? 3 : 0);
+  if (st.ps != null && st.ps < 60) w += 1.5;
+  if (st.pd && daysBetween(st.pd, t) <= 2) w *= 0.4;
+  return w;
+}
+function testable() {
+  const p = pools();
+  const all = [...p.main, ...p.review, ...p.kana.filter(i => i.k === 't')];
+  const cnt = new Map();
+  for (const i of all) if (i.p) cnt.set(i.p, (cnt.get(i.p) || 0) + 1);
+  return all.filter(i => i.p && cnt.get(i.p) === 1);
+}
+function makeDay() {
+  const p = pools(), N = S.cfg.practiceN, taken = new Set();
+  let nk = p.kana.length ? Math.round(N * (S.cfg.grade === 1 ? 0.3 : 0.1)) : 0;
+  let nr = p.review.length ? Math.round(N * 0.2) : 0;
+  const prac = [
+    ...wsample(p.kana, practiceWeight, nk, taken),
+    ...wsample(p.review, practiceWeight, nr, taken),
+  ];
+  prac.push(...wsample(p.main, practiceWeight, N - prac.length, taken));
+  if (prac.length < N) prac.push(...wsample([...p.review, ...p.kana], practiceWeight, N - prac.length, taken));
+  prac.sort(() => Math.random() - 0.5);
+  const pset = new Set(prac.map(i => i.id));
+  const test = wsample(testable(), i => {
+    const st = S.stats[i.id];
+    let w = (i.g === S.cfg.grade ? 1.5 : 1) + (pset.has(i.id) ? 2 : 0);
+    if (st) w += 6 * (st.tw / (st.tn + 1)) + (st.lw ? 4 : 0); else w += 0.5;
+    return w;
+  }, S.cfg.testN);
+  const sents = [];
+  for (let g = S.cfg.grade; g >= 1 && sents.length < 5; g--) sents.push(...(D.sentences[g] || []));
+  const used = new Set(S.log.slice(-20).map(l => l.sent));
+  const sc = sents.filter(s => !used.has(s.id));
+  const sent = pick(sc.length ? sc : sents);
+  return { date: today(), grade: S.cfg.grade, practice: prac.map(i => i.id), pScores: [], test: test.map(i => i.id),
+           tRes: [], tAns: [], sentence: sent.id, sScore: null, claimed: false };
+}
+function ensureDay() {
+  const t = today();
+  if (S.day && S.day.date === t) return;
+  if (S.day) {  // 前一天的紀錄
+    S.log.push({ date: S.day.date, score: dayScore(S.day), sent: S.day.sentence, done: dayDone(S.day) });
+    if (S.log.length > 120) S.log.splice(0, S.log.length - 120);
+  }
+  if (S.pet) {
+    const gap = S.pet.last ? Math.max(0, daysBetween(S.pet.last, t)) : 0;
+    S.pet.full = Math.max(0, S.pet.full - 20 * gap);
+    S.pet.last = t; S.pet.pats = 0;
+  }
+  S.day = makeDay();
+  save();
+}
+const pAvg = (d) => avg(d.pScores);
+const tPct = (d) => d.test.length ? 100 * d.tRes.filter(Boolean).length / d.test.length : 0;
+function dayScore(d) { return Math.round(0.3 * pAvg(d) + 0.6 * tPct(d) + 0.1 * (d.sScore || 0)); }
+function dayDone(d) { return d.pScores.length >= d.practice.length && d.tRes.length >= d.test.length && d.sScore != null; }
+
+/* ---------- 寵物 ---------- */
+function petLevel() { return 1 + Math.floor(((S.pet && S.pet.xp) || 0) / 150); }
+function petXP(n) { if (S.pet) S.pet.xp += Math.round(n); }
+function petFood(n) { if (S.pet) S.pet.food += n; }
+let petMood = null, petMsg = null;
+function petState() {
+  const p = S.pet;
+  if (petMood) return petMood;
+  if (p.full < 30) return 'hungry';
+  if (dayDone(S.day)) return 'happy';
+  return 'normal';
+}
+function petSay() {
+  if (petMsg) return petMsg;
+  const p = S.pet, d = S.day;
+  if (p.full < 30) return 'おなかが すいたよ…';
+  if (dayDone(d)) return dayScore(d) >= S.cfg.pass ? 'きょうも がんばったね！' : 'おつかれさま！ あしたも いっしょに がんばろう';
+  if (!d.pScores.length) return 'きょうも いっしょに れんしゅう しよう！';
+  if (d.pScores.length < d.practice.length) return `あと ${d.practice.length - d.pScores.length}もん！ がんばれ！`;
+  if (d.tRes.length < d.test.length) return 'テストに ちょうせん しよう！';
+  return 'きょうの ぶんを かいてみよう！';
+}
+const CHEER = ['がんばって！', 'ゆっくり ていねいに', 'とめ・はね・はらい', 'いい かんじ！', 'しせいを よくね', 'みてるよ！', 'その ちょうし！'];
+
+/* ---------- 畫面 ---------- */
+const app = $('#app'), modal = $('#modal');
+let screen = 'home';
+function go(name, ...args) { screen = name; closeModal(); SCREENS[name](...args); }
+function closeModal() { modal.classList.add('hidden'); modal.innerHTML = ''; }
+function openModal(html) { modal.innerHTML = `<div class="dialog">${html}</div>`; modal.classList.remove('hidden'); return modal.firstChild; }
+window.appBack = function () {
+  if (!modal.classList.contains('hidden')) { closeModal(); return true; }
+  if (screen !== 'home' && S.pet) { go('home'); return true; }
+  return false;
+};
+
+function companion() {
+  if (!S.pet) return '';
+  return `<div class="companion"><div class="speech">${esc(pick(CHEER))}</div><div class="pet">${petSVG(S.pet.type, 'normal', petLevel())}</div></div>`;
+}
+
+/* ---- 首次設定 ---- */
+function screenSetup(step = 1, chosen = null) {
+  if (step === 1) {
+    app.innerHTML = `<div class="bar"><div class="title">かんじノート</div></div>
+      <div class="home"><div class="big" style="text-align:center">いっしょに べんきょうする<br>なかまを えらんでね</div>
+      <div class="pets">${PETS.map(p => `<button data-p="${p.id}">${petSVG(p.id, 'happy', 1)}<span>${p.name}</span></button>`).join('')}</div></div>`;
+    app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => screenSetup(2, b.dataset.p));
+  } else {
+    const nm = PETS.find(p => p.id === chosen).name;
+    app.innerHTML = `<div class="bar"><div class="title">かんじノート</div></div>
+      <div class="home center"><div class="pet" style="width:200px;height:200px">${petSVG(chosen, 'happy', 1)}</div>
+      <div class="big">なんねんせい？</div>
+      <div class="opts">${[1, 2, 3, 4, 5, 6].map(g => `<button data-g="${g}" class="big">${g}</button>`).join('')}</div>
+      <p class="zh small muted">（家長之後可在「設定」中變更年級與各項設定，預設 PIN：0000）</p></div>`;
+    app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+      S.cfg.grade = +b.dataset.g;
+      S.pet = { type: chosen, name: nm, full: 80, xp: 0, food: 2, love: 0, pats: 0, last: today() };
+      S.day = null; ensureDay(); go('home');
+    });
+  }
+}
+
+/* ---- ホーム ---- */
+function screenHome() {
+  ensureDay();
+  const d = S.day, sc = dayScore(d), done = dayDone(d), p = S.pet;
+  const can = done && sc >= S.cfg.pass;
+  const pd = d.pScores.length, td = d.tRes.length;
+  const dt = new Date();
+  app.innerHTML = `
+  <div class="bar"><div class="title">かんじノート <span class="small">${dt.getMonth() + 1}がつ${dt.getDate()}にち ・ ${d.grade}ねんせい</span></div>
+    <button id="cfg" class="small">⚙ おうちの人</button></div>
+  <div class="home grow">
+    <div class="petbox">
+      <div class="pet">${petSVG(p.type, petState(), petLevel())}</div>
+      <div class="info">
+        <div class="row"><b class="big">${esc(p.name)}</b><span>Lv.${petLevel()}</span></div>
+        <div class="speech">${esc(petSay())}</div>
+        <div class="row small">おなか <div class="meter grow"><div style="width:${p.full}%"></div></div></div>
+        <div class="row">
+          <button id="pat">なでる</button>
+          <button id="feed">ごはん（${p.food}）</button>
+          <button id="play">あそぶ</button>
+        </div>
+      </div>
+    </div>
+    <div class="menu">
+      <div class="card ${pd >= d.practice.length ? 'done' : ''}" id="m1"><div class="num">✎</div>
+        <div><div class="t">れんしゅう</div><div class="s">1もん ${S.cfg.reps}かい かこう</div></div>
+        <div class="st">${pd} / ${d.practice.length}</div></div>
+      <div class="card ${td >= d.test.length ? 'done' : ''}" id="m2"><div class="num">✓</div>
+        <div><div class="t">テスト <span class="small">（まいにち かならず）</span></div><div class="s">よみかたを みて かこう</div></div>
+        <div class="st">${td} / ${d.test.length}${td >= d.test.length ? `<br><span class="small">${d.tRes.filter(Boolean).length}もん せいかい</span>` : ''}</div></div>
+      <div class="card ${d.sScore != null ? 'done' : ''}" id="m3"><div class="num">文</div>
+        <div><div class="t">きょうの ぶん</div><div class="s">ぶんを うつして かこう</div></div>
+        <div class="st">${d.sScore != null ? d.sScore + 'てん' : 'まだ'}</div></div>
+    </div>
+    <div class="score-line">
+      <div><div class="small">きょうの てんすう</div><div class="big">${sc}<span class="small">てん</span></div>
+        <div class="small muted">${S.cfg.pass}てん いじょうで ごほうび</div></div>
+      <button id="rw" class="${can ? 'primary' : ''}" ${can ? '' : 'disabled'}>${d.claimed ? 'ごほうび（もらったよ）' : 'ごほうび がめん'}</button>
+    </div>
+  </div>`;
+  $('#m1').onclick = () => pd >= d.practice.length ? toast('れんしゅうは もう おわったよ！') : go('practice');
+  $('#m2').onclick = () => td >= d.test.length ? go('testResult') : go('test');
+  $('#m3').onclick = () => go('sentence');
+  $('#rw').onclick = () => go('reward');
+  $('#cfg').onclick = () => askPin(() => go('settings'));
+  const react = (mood, msg) => { petMood = mood; petMsg = msg; save(); screenHome(); petMood = null; petMsg = null; };
+  $('#pat').onclick = () => {
+    if (p.pats >= 5) return react('happy', 'えへへ、もう いっぱい なでてもらったよ');
+    p.pats++; p.love++; react('happy', pick(['きもちいい〜', 'うれしいな！', 'えへへ']));
+  };
+  $('#feed').onclick = () => {
+    if (p.food <= 0) return react('normal', 'れんしゅうを すると ごはんが もらえるよ');
+    if (p.full >= 100) return react('normal', 'おなか いっぱいだよ');
+    p.food--; p.full = Math.min(100, p.full + 25); react('happy', pick(['おいしい！', 'もぐもぐ… ありがとう！', 'ごちそうさま！']));
+  };
+  $('#play').onclick = () => {
+    if (td < d.test.length) return react('normal', 'テストが おわったら あそぼうね！');
+    p.love += 2; react('happy', pick(['たのしいね！', 'もう いっかい！', 'わーい！']));
+  };
+}
+function toast(msg) {
+  const b = openModal(`<div class="big" style="text-align:center">${esc(msg)}</div><button class="primary">OK</button>`);
+  b.querySelector('button').onclick = closeModal;
+}
+
+/* ---- 書寫格 ---- */
+function inputAllowed(e) {
+  if (e.pointerType === 'pen') { if (!S.cfg.penSeen) { S.cfg.penSeen = true; save(); } return true; }
+  if (e.pointerType === 'touch') {
+    if (S.cfg.input === 'pen') return false;
+    if (S.cfg.input === 'auto') return !S.cfg.penSeen;
+  }
+  return true;
+}
+function Pad() {
+  const cells = [], history = [];
+  const pad = { cells, eraser: false };
+  pad.make = (size, opt = {}) => {
+    const el = document.createElement('div');
+    el.className = 'cell'; el.style.width = el.style.height = size + 'px';
+    el.innerHTML = '<div class="guide-x"></div>';
+    const c = { el, strokes: [], ch: opt.ch, fixed: !!opt.fixed, ghost: !!opt.ghost };
+    if (opt.ghost || opt.fixed) {
+      const g = document.createElement('div');
+      g.className = 'ghost' + (opt.fixed ? ' fixed' : '');
+      g.style.fontSize = Math.round(size * 0.8) + 'px';
+      g.textContent = opt.ch; el.appendChild(g);
+    }
+    if (!opt.fixed) {
+      const cv = document.createElement('canvas');
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = cv.height = Math.round(size * dpr);
+      el.appendChild(cv);
+      const ctx = cv.getContext('2d');
+      ctx.scale(dpr, dpr); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000'; ctx.fillStyle = '#000';
+      const lw = Math.max(2.5, size * 0.04);
+      ctx.lineWidth = lw;
+      let cur = null, last = null, pid = null;
+      const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+      c.redraw = () => {
+        ctx.clearRect(0, 0, size, size);
+        for (const s of c.strokes) {
+          ctx.beginPath(); ctx.moveTo(s[0][0] * size, s[0][1] * size);
+          if (s.length === 1) { ctx.arc(s[0][0] * size, s[0][1] * size, lw / 2, 0, 7); ctx.fill(); continue; }
+          for (const q of s) ctx.lineTo(q[0] * size, q[1] * size);
+          ctx.stroke();
+        }
+      };
+      const erase = (p) => {
+        const before = c.strokes.length;
+        c.strokes = c.strokes.filter(s => !s.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.07));
+        if (c.strokes.length !== before) c.redraw();
+      };
+      cv.addEventListener('pointerdown', (e) => {
+        if (c.locked || !inputAllowed(e)) return;
+        e.preventDefault(); pid = e.pointerId;
+        try { cv.setPointerCapture(pid); } catch (x) {}
+        const p = pos(e);
+        if (pad.eraser || e.button === 5 || (e.buttons & 32)) { cur = 'erase'; erase(p); return; }
+        cur = [p]; last = p;
+        ctx.beginPath(); ctx.arc(p[0] * size, p[1] * size, lw / 2, 0, 7); ctx.fill();
+      });
+      cv.addEventListener('pointermove', (e) => {
+        if (!cur || e.pointerId !== pid) return;
+        e.preventDefault();
+        const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+        for (const ev of (evs.length ? evs : [e])) {
+          const p = pos(ev);
+          if (cur === 'erase') { erase(p); continue; }
+          if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.004) continue;
+          ctx.beginPath(); ctx.moveTo(last[0] * size, last[1] * size); ctx.lineTo(p[0] * size, p[1] * size); ctx.stroke();
+          cur.push(p); last = p;
+        }
+      });
+      const end = (e) => {
+        if (!cur || e.pointerId !== pid) return;
+        if (cur !== 'erase') { c.strokes.push(cur); history.push(c); }
+        cur = null; pid = null;
+      };
+      cv.addEventListener('pointerup', end);
+      cv.addEventListener('pointercancel', end);
+      cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    c.mark = (sc, ok) => {
+      let m = el.querySelector('.mark');
+      if (!m) { m = document.createElement('div'); m.className = 'mark'; el.appendChild(m); }
+      m.textContent = sc; m.classList.toggle('bad', !ok);
+    };
+    c.clearMark = () => { const m = el.querySelector('.mark'); if (m) m.remove(); };
+    cells.push(c);
+    return c;
+  };
+  pad.undo = () => { const c = history.pop(); if (c && c.strokes.length) { c.strokes.pop(); c.redraw(); } };
+  pad.clear = () => { for (const c of cells) if (c.redraw) { c.strokes = []; c.redraw(); c.clearMark(); } history.length = 0; };
+  pad.lock = (v) => { for (const c of cells) c.locked = v; };
+  return pad;
+}
+function strokesOf(item, k) { return item.s ? item.s[k] : 0; }
+function scoreCell(c, expected) { return Scorer.score(c.strokes, c.ch, expected); }
+
+// 找出能放下 n 組（每組 L 格）的最大格子尺寸
+function fit(n, L, W, H, gapG = 14, gapL = 10, max = 210) {
+  let best = { s: 0, per: 1 };
+  for (let per = 1; per <= n; per++) {
+    const lines = Math.ceil(n / per);
+    const s = Math.min((W - (per - 1) * gapG) / (per * L), (H - (lines - 1) * gapL) / lines, max);
+    if (s > best.s) best = { s: Math.floor(s), per };
+  }
+  return best;
+}
+function toolsHTML(extra = '') {
+  return `<div class="tools"><button id="undo">もどす</button><button id="clr">けす</button><button id="era">けしゴム</button></div>${extra}`;
+}
+function bindTools(pad) {
+  $('#undo').onclick = () => pad.undo();
+  $('#clr').onclick = () => pad.clear();
+  $('#era').onclick = (e) => { pad.eraser = !pad.eraser; e.currentTarget.classList.toggle('on', pad.eraser); };
+}
+
+/* ---- れんしゅう ---- */
+function screenPractice() {
+  const d = S.day, idx = d.pScores.length;
+  if (idx >= d.practice.length) return go('home');
+  const item = ITEM.get(d.practice[idx]);
+  const label = { h: 'ひらがな', t: 'カタカナ', k: 'かんじ', w: 'おくりがな', c: 'ことば' }[item.k];
+  const strokesTxt = item.s.map((n, i) => n ? `${item.t[i]}：${n}かく` : '').filter(Boolean).join('　');
+  app.innerHTML = `
+    <div class="bar"><button id="back">◀</button><div class="title">れんしゅう ${idx + 1} / ${d.practice.length}</div></div>
+    ${companion()}
+    <div class="qhead"><div class="word">${esc(item.t)}</div>
+      <div><div class="reading">${esc(item.r || '')}</div><div class="meta">${label}・${item.g}ねん　${esc(strokesTxt)}</div></div></div>
+    <div class="grid-area"><div class="grid" id="grid"></div></div>
+    <div class="bar bottom">${toolsHTML()}<div class="row"><span id="res" class="big"></span><button id="go" class="primary">さいてん</button></div></div>`;
+  $('#back').onclick = () => go('home');
+  const area = $('.grid-area'), L = item.t.length, reps = S.cfg.reps;
+  const { s, per } = fit(reps, L, area.clientWidth - 12, area.clientHeight - 12);
+  const pad = Pad(), grid = $('#grid');
+  let line;
+  for (let r = 0; r < reps; r++) {
+    if (r % per === 0) { line = document.createElement('div'); line.className = 'line'; grid.appendChild(line); }
+    const grp = document.createElement('div'); grp.className = 'group';
+    for (let k = 0; k < L; k++) grp.appendChild(pad.make(s, { ch: item.t[k], ghost: r === 0 }).el);
+    line.appendChild(grp);
+  }
+  bindTools(pad);
+  let scored = false;
+  $('#go').onclick = () => {
+    if (!scored) {
+      const scores = pad.cells.map((c, i) => scoreCell(c, strokesOf(item, i % L)));
+      pad.cells.forEach((c, i) => c.mark(scores[i], scores[i] >= 60));
+      const sc = Math.round(avg(scores));
+      $('#res').textContent = `${sc}てん`;
+      $('#go').textContent = 'つぎへ ▶';
+      pad.lock(true); scored = sc;
+      $('#clr').textContent = 'やりなおす';
+      $('#clr').onclick = () => { pad.clear(); pad.lock(false); scored = false; $('#res').textContent = ''; $('#go').textContent = 'さいてん'; $('#clr').textContent = 'けす'; bindTools(pad); };
+      return;
+    }
+    d.pScores.push(scored);
+    const st = stat(item.id); st.pn++; st.ps = scored; st.pd = today();
+    petXP(scored / 10);
+    if (d.pScores.length % 5 === 0) petFood(1);
+    save();
+    if (d.pScores.length >= d.practice.length) { toast('れんしゅう おわり！ よく がんばったね！'); screenHome(); screen = 'home'; return; }
+    screenPractice();
+  };
+}
+
+/* ---- テスト ---- */
+const PASS_CHAR = 55;
+function screenTest() {
+  const d = S.day, idx = d.tRes.length;
+  if (idx >= d.test.length) return go('testResult');
+  const item = ITEM.get(d.test[idx]);
+  const hint = { t: 'カタカナで かこう', k: 'かんじで かこう', c: 'かんじで かこう', w: 'かんじと おくりがなで かこう' }[item.k];
+  app.innerHTML = `
+    <div class="bar"><button id="back">◀</button><div class="title">テスト ${idx + 1} / ${d.test.length}</div></div>
+    ${companion()}
+    <div class="prompt"><div class="p">${esc(item.p)}</div><div class="hint">${hint}（${item.t.length}もじ）</div></div>
+    <div class="grid-area"><div class="grid" id="grid"></div></div>
+    <div class="answer" id="ans"></div>
+    <div class="bar bottom">${toolsHTML()}<button id="go" class="primary">こたえあわせ</button></div>`;
+  $('#back').onclick = () => go('home');
+  const area = $('.grid-area'), L = item.t.length;
+  const { s } = fit(1, L, area.clientWidth - 12, area.clientHeight - 12, 14, 10, 240);
+  const pad = Pad(), line = document.createElement('div'), grp = document.createElement('div');
+  line.className = 'line'; grp.className = 'group';
+  for (let k = 0; k < L; k++) grp.appendChild(pad.make(s, { ch: item.t[k] }).el);
+  line.appendChild(grp); $('#grid').appendChild(line);
+  bindTools(pad);
+  let checked = null;
+  $('#go').onclick = () => {
+    if (checked === null) {
+      const scores = pad.cells.map((c, i) => scoreCell(c, strokesOf(item, i)));
+      const ok = scores.every(x => x >= PASS_CHAR);
+      pad.cells.forEach((c, i) => c.mark(scores[i], scores[i] >= PASS_CHAR));
+      pad.lock(true);
+      $('#ans').innerHTML = ok ? '<b>○</b> せいかい！' : `<b>×</b> こたえ：<b>${esc(item.t)}</b>`;
+      $('#go').textContent = 'つぎへ ▶';
+      checked = ok;
+      return;
+    }
+    d.tRes.push(checked); d.tAns.push(item.id);
+    const st = stat(item.id); st.tn++; if (!checked) st.tw++; st.lw = !checked;
+    if (checked) petXP(5);
+    if (d.tRes.length >= d.test.length) petFood(3);
+    save();
+    screenTest();
+  };
+}
+function screenTestResult() {
+  const d = S.day;
+  const rows = d.test.map((id, i) => {
+    const it = ITEM.get(id); const r = d.tRes[i];
+    return `<tr><td>${esc(it.p)}</td><td style="font-weight:400;font-size:30px">${esc(it.t)}</td><td>${r === undefined ? '' : r ? '○' : '×'}</td></tr>`;
+  }).join('');
+  const c = d.tRes.filter(Boolean).length;
+  app.innerHTML = `<div class="bar"><button id="back">◀</button><div class="title">テストの けっか</div></div>
+    <div class="result grow"><div class="big">${d.test.length}もん ちゅう ${c}もん せいかい</div>
+    <div class="small">まちがえた もんだいは これから よく でるよ</div>
+    <table>${rows}</table><button id="home" class="primary">ホームへ</button></div>`;
+  $('#back').onclick = $('#home').onclick = () => go('home');
+}
+
+/* ---- きょうの ぶん ---- */
+function screenSentence() {
+  const d = S.day, sen = SENT.get(d.sentence);
+  const chars = sen.segs.map(x => x[0]).join('').replace(/ /g, '').split('');
+  const ruby = sen.segs.map(([t, r]) => t === ' ' ? '　' : r ? `<ruby>${esc(t)}<rt>${esc(r)}</rt></ruby>` : esc(t)).join('');
+  app.innerHTML = `
+    <div class="bar"><button id="back">◀</button><div class="title">きょうの ぶん</div></div>
+    ${companion()}
+    <div class="ruby-line">${ruby}</div>
+    <div class="small" style="padding:0 14px">うえの ぎょうは なぞって、したの ぎょうは じぶんで かこう</div>
+    <div class="grid-area"><div class="grid" id="grid"></div></div>
+    <div class="bar bottom">${toolsHTML()}<div class="row"><span id="res" class="big">${d.sScore != null ? 'まえ：' + d.sScore + 'てん' : ''}</span><button id="go" class="primary">さいてん</button></div></div>`;
+  $('#back').onclick = () => go('home');
+  const area = $('.grid-area'), n = chars.length;
+  // 2 行：なぞり + 自分で
+  let best = { s: 0, per: n };
+  for (let per = n; per >= 4; per--) {
+    const lines = 2 * Math.ceil(n / per);
+    const s = Math.min((area.clientWidth - 12) / per, (area.clientHeight - 12 - (lines - 1) * 10 - 16) / lines, 150);
+    if (s > best.s) best = { s: Math.floor(s), per };
+  }
+  const pad = Pad(), grid = $('#grid'), scored = [];
+  for (let copy = 0; copy < 2; copy++) {
+    for (let k = 0; k < n; k++) {
+      if (k % best.per === 0) { var line = document.createElement('div'); line.className = 'line'; var grp = document.createElement('div'); grp.className = 'group'; line.appendChild(grp); grid.appendChild(line); }
+      const ch = chars[k], fixed = PUNCT.has(ch);
+      const c = pad.make(best.s, { ch, ghost: copy === 0 && !fixed, fixed });
+      if (!fixed) scored.push([c, sen.s[k]]);
+      grp.appendChild(c.el);
+    }
+    if (copy === 0) { const sp = document.createElement('div'); sp.style.height = '16px'; grid.appendChild(sp); }
+  }
+  bindTools(pad);
+  let done = false;
+  $('#go').onclick = () => {
+    if (!done) {
+      const scores = scored.map(([c, e]) => { const x = scoreCell(c, e); c.mark(x, x >= 60); return x; });
+      const sc = Math.round(avg(scores));
+      d.sScore = Math.max(d.sScore || 0, sc); petXP(5);
+      if (!d.sentDone) { d.sentDone = true; petFood(1); }
+      save();
+      $('#res').textContent = `${sc}てん`; $('#go').textContent = 'ホームへ'; done = true; pad.lock(true);
+      $('#clr').textContent = 'もういちど'; $('#clr').onclick = () => go('sentence');
+      return;
+    }
+    go('home');
+  };
+}
+
+/* ---- ごほうび ---- */
+function screenReward() {
+  const d = S.day, sc = dayScore(d);
+  if (!(dayDone(d) && sc >= S.cfg.pass)) return go('home');
+  const dt = new Date();
+  app.innerHTML = `<div class="bar"><button id="back">◀</button><div class="title">ごほうび</div></div>
+    <div class="reward">
+      <div class="small">${dt.getFullYear()}ねん ${dt.getMonth() + 1}がつ ${dt.getDate()}にち</div>
+      <div class="big">きょうは <b style="font-size:64px">${sc}</b> てん！</div>
+      <div class="pet">${petSVG(S.pet.type, 'happy', petLevel())}</div>
+      <div>おこづかい</div><div class="amount">${S.cfg.allowance}えん</div>
+      ${d.claimed ? '<div class="stamp">もらったよ</div>' : '<div>この がめんを おうちの人に みせてね</div><button id="ok" class="primary">おうちの人の かくにん</button>'}
+    </div>`;
+  $('#back').onclick = () => go('home');
+  if (!d.claimed) $('#ok').onclick = () => askPin(() => {
+    d.claimed = true;
+    S.history.push({ date: d.date, score: sc, amount: S.cfg.allowance });
+    save(); screenReward();
+  });
+}
+
+/* ---- PIN ---- */
+function askPin(ok) {
+  let v = '';
+  const dl = openModal(`<div class="zh" style="text-align:center">請輸入家長 PIN</div><div class="pinview" id="pv"></div>
+    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '×'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>`);
+  const pv = dl.querySelector('#pv');
+  dl.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === '×') return closeModal();
+    if (k === 'C') v = ''; else v += k;
+    pv.textContent = '●'.repeat(v.length);
+    if (v.length >= S.cfg.pin.length) {
+      if (v === S.cfg.pin) { closeModal(); ok(); } else { v = ''; pv.textContent = '錯誤'; }
+    }
+  });
+}
+
+/* ---- 設定（家長用） ---- */
+function screenSettings() {
+  const c = S.cfg;
+  const opt = (key, vals, fmt = (x) => x) => `<div class="opts">${vals.map(v => `<button data-k="${key}" data-v="${v}" class="${String(c[key]) === String(v) ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
+  const wrong = Object.entries(S.stats).filter(([, s]) => s.tw > 0).sort((a, b) => b[1].tw - a[1].tw).slice(0, 15)
+    .map(([id, s]) => `${(ITEM.get(id) || {}).t || id}（錯 ${s.tw}/${s.tn}）`).join('、') || '尚無';
+  const hist = S.history.slice().reverse().map(h => `<div>${h.date}　${h.score} 分　${h.amount} 円</div>`).join('') || '<div>尚無</div>';
+  const log = S.log.slice(-14).reverse().map(l => `<div>${l.date}　${l.score} 分${l.done ? '' : '（未完成）'}</div>`).join('') || '<div>尚無</div>';
+  app.innerHTML = `<div class="bar zh"><button id="back">◀</button><div class="title">家長設定</div></div>
+  <div class="settings zh grow">
+    <section><h3>年級</h3>${opt('grade', [1, 2, 3, 4, 5, 6], g => g + ' 年級')}
+      <div class="row"><span>一併複習低年級</span>${opt('review', [true, false], v => v ? '開' : '關')}</div>
+      <div class="row"><span>平假名・片假名</span>${opt('kana', [true, false], v => v ? '開' : '關')}</div>
+      <div class="small muted">變更後按「重新出今天的題目」才會套用到今天。</div></section>
+    <section><h3>每日份量</h3>
+      <div class="row"><span>練習題數</span>${opt('practiceN', [10, 20, 30])}</div>
+      <div class="row"><span>每題寫幾次</span>${opt('reps', [5, 10])}</div>
+      <div class="row"><span>測驗題數</span>${opt('testN', [10, 15, 20])}</div></section>
+    <section><h3>零用錢</h3>
+      <div class="row"><span>金額（円）</span>${opt('allowance', [50, 100, 200, 300, 500])}</div>
+      <div class="row"><span>及格分數</span>${opt('pass', [70, 80, 90])}</div>
+      <div class="small muted">今日分數 = 練習平均 ×30% ＋ 測驗答對率 ×60% ＋ 例句 ×10%。三項都完成且達及格分數才會出現領取畫面。</div>
+      <h3>領取紀錄</h3><div class="hist">${hist}</div></section>
+    <section><h3>觸控筆</h3>${opt('input', ['auto', 'pen', 'any'], v => ({ auto: '自動（偵測到筆後忽略手指）', pen: '只用觸控筆', any: '手指也可以' }[v]))}</section>
+    <section><h3>學習夥伴</h3>
+      <div class="pets">${PETS.map(p => `<button data-pet="${p.id}" class="${S.pet.type === p.id ? 'on' : ''}">${petSVG(p.id, 'normal', 1)}<span>${p.name}</span></button>`).join('')}</div>
+      <div class="row"><span>名字</span><input id="pname" value="${esc(S.pet.name)}" maxlength="8" style="font:inherit;font-size:22px;border:3px solid #000;border-radius:10px;padding:6px;width:200px"><button id="savename">儲存</button></div></section>
+    <section><h3>學習狀況</h3><div>最近 14 天：</div><div class="hist">${log}</div><div>常錯的字：${esc(wrong)}</div></section>
+    <section><h3>其他</h3>
+      <div class="opts"><button id="regen">重新出今天的題目</button><button id="pin">變更 PIN</button><button id="reset">清除全部資料</button></div></section>
+  </div>`;
+  $('#back').onclick = () => go('home');
+  app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k, v = b.dataset.v;
+    c[k] = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
+    save(); screenSettings();
+  });
+  app.querySelectorAll('[data-pet]').forEach(b => b.onclick = () => {
+    const old = PETS.find(p => p.id === S.pet.type).name;
+    S.pet.type = b.dataset.pet;
+    if (S.pet.name === old) S.pet.name = PETS.find(p => p.id === S.pet.type).name;
+    save(); screenSettings();
+  });
+  $('#savename').onclick = () => { const v = $('#pname').value.trim(); if (v) { S.pet.name = v; save(); toast('OK'); } };
+  $('#regen').onclick = () => {
+    const dl = openModal('<div>今天的進度會清除並重新出題，確定嗎？</div><div class="row"><button id="y" class="primary">確定</button><button id="n">取消</button></div>');
+    dl.querySelector('#n').onclick = closeModal;
+    dl.querySelector('#y').onclick = () => { S.day = makeDay(); save(); closeModal(); toast('今天的題目已更新'); };
+  };
+  $('#pin').onclick = () => {
+    let v = '';
+    const dl = openModal(`<div style="text-align:center">輸入新的 4 位數 PIN</div><div class="pinview" id="pv"></div>
+      <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '×'].map(k => `<button data-n="${k}">${k}</button>`).join('')}</div>`);
+    dl.classList.add('zh');
+    dl.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+      const k = b.dataset.n;
+      if (k === '×') return closeModal();
+      v = k === 'C' ? '' : v + k; dl.querySelector('#pv').textContent = v;
+      if (v.length === 4) { c.pin = v; save(); closeModal(); toast('PIN 已變更'); }
+    });
+  };
+  $('#reset').onclick = () => {
+    const dl = openModal('<div>所有學習紀錄、寵物、領取紀錄都會刪除，確定嗎？</div><div class="row"><button id="y" class="primary">全部刪除</button><button id="n">取消</button></div>');
+    dl.classList.add('zh');
+    dl.querySelector('#n').onclick = closeModal;
+    dl.querySelector('#y').onclick = () => { S = defaults(); save(); closeModal(); go('setup'); };
+  };
+}
+
+const SCREENS = { setup: screenSetup, home: screenHome, practice: screenPractice, test: screenTest, testResult: screenTestResult,
+                  sentence: screenSentence, reward: screenReward, settings: screenSettings };
+
+/* ---------- 啟動 ---------- */
+(async function init() {
+  try {
+    await Promise.race([
+      Promise.all([document.fonts.load('600 40px Klee', '漢あ'), document.fonts.load('400 40px Klee', '漢あ')]),
+      new Promise(r => setTimeout(r, 3000)),
+    ]);
+  } catch (e) {}
+  if (!S.pet) go('setup'); else go('home');
+  // 跨過午夜時自動換日
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && S.day && S.day.date !== today() && screen === 'home') go('home');
+  });
+})();

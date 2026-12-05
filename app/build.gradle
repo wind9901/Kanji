@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.wind9901.kanjinote'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.wind9901.kanjinote'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // 固定簽章：每次重新打包的 APK 都能直接覆蓋安裝，學習紀錄不會因為換簽章而遺失
+    signingConfigs {
+        shared {
+            storeFile file('kanjinote.keystore')
+            storePassword 'kanjinote'
+            keyAlias 'kanjinote'
+            keyPassword 'kanjinote'
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.shared }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
