@@ -105,9 +105,29 @@ ruby rt { font-size: 14px; }
 .settings h3 { margin: 0; font-size: 20px; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .opts button { min-width: 64px; font-size: 18px; padding: 8px 12px; min-height: 48px; }
-.pets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.pets button { display: flex; flex-direction: column; align-items: center; padding: 8px; }
-.pets button svg { width: 140px; height: 140px; }
-.pets button.on svg { background: #fff; border-radius: 12px; }
+.pets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.pets button { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; font-size: 17px; }
+.pets button .pet { width: 120px; height: 120px; }
+.pets button.on { background: #fff; color: #000; border-width: 7px; border-style: double; }
+.settings .pets button .pet { width: 90px; height: 90px; }
+
+/* 寵物（emoji 素材＋疊圖） */
+.pet { position: relative; }
+.petwrap { position: relative; width: 100%; height: 100%; }
+.petwrap svg { width: 100%; height: 100%; display: block; }
+.petwrap .main { position: absolute; inset: 9%; }
+.petwrap .main svg { filter: drop-shadow(0 0 0.8px #000) drop-shadow(0 0 0.8px #000); }
+.petwrap .ov { position: absolute; width: 32%; height: 32%; }
+.ov-tr { right: 0; top: 0; } .ov-tl { left: 0; top: 2%; } .ov-bl { left: 0; bottom: 0; } .ov-br { right: 0; bottom: 0; }
+.ov-top { left: 32%; top: -9%; width: 36% !important; height: 30% !important; }
+.ov.bubble { background: #fff; border: 2px solid #000; border-radius: 50%; padding: 5%; }
+.sleeping .main { opacity: .8; }
+.ficon { width: 34px; height: 34px; display: inline-block; }
+.ficon svg { width: 100%; height: 100%; }
+
+/* 漢字＋讀音一起寫 */
+.group.pair { align-items: flex-end; gap: 6px; }
+.yomi-group .cell .ghost { font-weight: 600; }
+.yomi { font-size: 26px; }
 .hist { font-size: 16px; max-height: 240px; overflow-y: auto; }
 .hist div { border-bottom: 1px solid #999; padding: 4px 0; }

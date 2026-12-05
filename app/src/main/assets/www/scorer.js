@@ -6,7 +6,7 @@ const Scorer = (() => {
   const N = 64;        // 比對解析度
   const BOX = 52;      // 正規化後字的最大邊長
   const R1 = 1.5, R2 = 4.5;  // 容許誤差（像素，N 尺度）：R1 內滿分，R2 外 0 分
-  const CAL = { lo: 0.28, hi: 0.70 };  // 相似度 → 0~100 分的對應區間
+  const CAL = { lo: 0.28, hi: 0.70, strokes: true };  // 相似度 → 0~100 分的對應區間（家長設定可調）
   const FONT = '600 210px Klee, "Noto Sans CJK JP", sans-serif';
   const refCache = new Map();
 
@@ -183,7 +183,7 @@ const Scorer = (() => {
   function toScore(sim, nStrokes, expected) {
     let sc = (sim - CAL.lo) / (CAL.hi - CAL.lo);
     sc = Math.max(0, Math.min(1, sc));
-    if (expected > 0 && nStrokes != null) {
+    if (CAL.strokes && expected > 0 && nStrokes != null) {
       const d = Math.abs(nStrokes - expected);
       const tol = Math.max(1, Math.round(expected * 0.2));
       if (d > tol) sc *= Math.max(0.6, 1 - 0.07 * (d - tol));
@@ -199,5 +199,6 @@ const Scorer = (() => {
     return toScore(similarity(ink, ch), strokes.length, expectedStrokes);
   }
 
-  return { score, similarity, inkFromCanvas, toScore, CAL, ref };
+  function configure(o) { Object.assign(CAL, o); }
+  return { score, similarity, inkFromCanvas, toScore, configure, CAL, ref };
 })();

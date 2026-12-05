@@ -16,20 +16,38 @@ const Store = {
 function defaults() {
   return {
     v: 1,
-    cfg: { grade: 1, review: true, kana: true, practiceN: 30, testN: 15, reps: 10, allowance: 100, pass: 80,
-           pin: '0000', input: 'auto', penSeen: false },
+    cfg: { grade: 1, review: true, kanaRatio: 10, mode: 'both', practiceN: 30, testN: 15, reps: 10, allowance: 100, pass: 80,
+           pin: '0000', input: 'auto', penSeen: false,
+           strict: 'std', strokeCheck: true, markPass: 60, testPass: 55, weights: '30/60/10' },
     pet: null, stats: {}, day: null, history: [], log: [],
   };
 }
 function load() {
   try {
     const s = JSON.parse(Store.get('kanjinote'));
-    if (s && s.v) { const d = defaults(); Object.assign(d, s); d.cfg = Object.assign(defaults().cfg, s.cfg || {}); return d; }
+    if (s && s.v) {
+      const d = defaults(); Object.assign(d, s); d.cfg = Object.assign(defaults().cfg, s.cfg || {});
+      if (s.cfg && s.cfg.kana === false && s.cfg.kanaRatio === undefined) d.cfg.kanaRatio = 0;
+      if (d.pet && !PETS.some(p => p.id === d.pet.type)) d.pet.type = 'cat';
+      return d;
+    }
   } catch (e) {}
   return defaults();
 }
 let S = load();
 const save = () => Store.set('kanjinote', JSON.stringify(S));
+
+/* ---------- 評分設定 ---------- */
+const STRICT = {
+  easy: { lo: 0.20, hi: 0.60, name: '寬鬆' }, std: { lo: 0.28, hi: 0.70, name: '標準' },
+  strict: { lo: 0.35, hi: 0.78, name: '嚴格' }, vstrict: { lo: 0.42, hi: 0.85, name: '很嚴格' },
+};
+function applyScoring() {
+  const st = STRICT[S.cfg.strict] || STRICT.std;
+  Scorer.configure({ lo: st.lo, hi: st.hi, strokes: !!S.cfg.strokeCheck });
+}
+function weights() { const w = String(S.cfg.weights).split('/').map(Number); return { p: w[0] / 100, t: w[1] / 100, s: w[2] / 100 }; }
+applyScoring();
 
 /* ---------- 小工具 ---------- */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -61,7 +79,7 @@ function pools() {
   return {
     main: D.items.filter(i => !isKana(i) && i.g === g),
     review: S.cfg.review ? D.items.filter(i => !isKana(i) && i.g < g) : [],
-    kana: S.cfg.kana ? D.items.filter(isKana) : [],
+    kana: S.cfg.kanaRatio > 0 ? D.items.filter(isKana) : [],
   };
 }
 function practiceWeight(i) {
@@ -81,7 +99,7 @@ function testable() {
 }
 function makeDay() {
   const p = pools(), N = S.cfg.practiceN, taken = new Set();
-  let nk = p.kana.length ? Math.round(N * (S.cfg.grade === 1 ? 0.3 : 0.1)) : 0;
+  let nk = p.kana.length ? Math.round(N * S.cfg.kanaRatio / 100) : 0;
   let nr = p.review.length ? Math.round(N * 0.2) : 0;
   const prac = [
     ...wsample(p.kana, practiceWeight, nk, taken),
@@ -122,7 +140,7 @@ function ensureDay() {
 }
 const pAvg = (d) => avg(d.pScores);
 const tPct = (d) => d.test.length ? 100 * d.tRes.filter(Boolean).length / d.test.length : 0;
-function dayScore(d) { return Math.round(0.3 * pAvg(d) + 0.6 * tPct(d) + 0.1 * (d.sScore || 0)); }
+function dayScore(d) { const w = weights(); return Math.round(w.p * pAvg(d) + w.t * tPct(d) + w.s * (d.sScore || 0)); }
 function dayDone(d) { return d.pScores.length >= d.practice.length && d.tRes.length >= d.test.length && d.sScore != null; }
 
 /* ---------- 寵物 ---------- */
@@ -135,12 +153,16 @@ function petState() {
   if (petMood) return petMood;
   if (p.full < 30) return 'hungry';
   if (dayDone(S.day)) return 'happy';
+  const hr = new Date().getHours();
+  if (hr >= 21 || hr < 6) return 'sleep';
   return 'normal';
 }
 function petSay() {
   if (petMsg) return petMsg;
   const p = S.pet, d = S.day;
   if (p.full < 30) return 'おなかが すいたよ…';
+  const hr = new Date().getHours();
+  if ((hr >= 21 || hr < 6) && !dayDone(d)) return 'ねむいけど… いっしょに がんばる！';
   if (dayDone(d)) return dayScore(d) >= S.cfg.pass ? 'きょうも がんばったね！' : 'おつかれさま！ あしたも いっしょに がんばろう';
   if (!d.pScores.length) return 'きょうも いっしょに れんしゅう しよう！';
   if (d.pScores.length < d.practice.length) return `あと ${d.practice.length - d.pScores.length}もん！ がんばれ！`;
@@ -171,10 +193,10 @@ function screenSetup(step = 1, chosen = null) {
   if (step === 1) {
     app.innerHTML = `<div class="bar"><div class="title">かんじノート</div></div>
       <div class="home"><div class="big" style="text-align:center">いっしょに べんきょうする<br>なかまを えらんでね</div>
-      <div class="pets">${PETS.map(p => `<button data-p="${p.id}">${petSVG(p.id, 'happy', 1)}<span>${p.name}</span></button>`).join('')}</div></div>`;
+      <div class="pets">${PETS.map(p => `<button data-p="${p.id}"><div class="pet">${petSVG(p.id, 'normal', 1)}</div><span>${p.name}</span></button>`).join('')}</div></div>`;
     app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => screenSetup(2, b.dataset.p));
   } else {
-    const nm = PETS.find(p => p.id === chosen).name;
+    const nm = petInfo(chosen).name;
     app.innerHTML = `<div class="bar"><div class="title">かんじノート</div></div>
       <div class="home center"><div class="pet" style="width:200px;height:200px">${petSVG(chosen, 'happy', 1)}</div>
       <div class="big">なんねんせい？</div>
@@ -207,7 +229,7 @@ function screenHome() {
         <div class="row small">おなか <div class="meter grow"><div style="width:${p.full}%"></div></div></div>
         <div class="row">
           <button id="pat">なでる</button>
-          <button id="feed">ごはん（${p.food}）</button>
+          <button id="feed" class="row"><span class="ficon">${foodIcon(p.type)}</span>× ${p.food}</button>
           <button id="play">あそぶ</button>
         </div>
       </div>
@@ -242,11 +264,11 @@ function screenHome() {
   $('#feed').onclick = () => {
     if (p.food <= 0) return react('normal', 'れんしゅうを すると ごはんが もらえるよ');
     if (p.full >= 100) return react('normal', 'おなか いっぱいだよ');
-    p.food--; p.full = Math.min(100, p.full + 25); react('happy', pick(['おいしい！', 'もぐもぐ… ありがとう！', 'ごちそうさま！']));
+    p.food--; p.full = Math.min(100, p.full + 25); react('eat', pick(['おいしい！', 'もぐもぐ… ありがとう！', 'ごちそうさま！']));
   };
   $('#play').onclick = () => {
     if (td < d.test.length) return react('normal', 'テストが おわったら あそぼうね！');
-    p.love += 2; react('happy', pick(['たのしいね！', 'もう いっかい！', 'わーい！']));
+    p.love += 2; react('play', pick(['たのしいね！', 'もう いっかい！', 'わーい！']));
   };
 }
 function toast(msg) {
@@ -369,42 +391,63 @@ function bindTools(pad) {
 }
 
 /* ---- れんしゅう ---- */
+const YS = 0.6;  // 讀音格相對於漢字格的大小
 function screenPractice() {
   const d = S.day, idx = d.pScores.length;
   if (idx >= d.practice.length) return go('home');
   const item = ITEM.get(d.practice[idx]);
+  const both = S.cfg.mode === 'both' && !isKana(item) && item.y;
   const label = { h: 'ひらがな', t: 'カタカナ', k: 'かんじ', w: 'おくりがな', c: 'ことば' }[item.k];
   const strokesTxt = item.s.map((n, i) => n ? `${item.t[i]}：${n}かく` : '').filter(Boolean).join('　');
   app.innerHTML = `
     <div class="bar"><button id="back">◀</button><div class="title">れんしゅう ${idx + 1} / ${d.practice.length}</div></div>
     ${companion()}
     <div class="qhead"><div class="word">${esc(item.t)}</div>
-      <div><div class="reading">${esc(item.r || '')}</div><div class="meta">${label}・${item.g}ねん　${esc(strokesTxt)}</div></div></div>
+      <div><div class="reading">${both ? `よみ：<b class="yomi">${esc(item.y)}</b>　` : ''}<span class="small">${esc(item.r || '')}</span></div>
+      <div class="meta">${label}・${item.g}ねん　${esc(strokesTxt)}</div>
+      ${both ? '<div class="meta">かんじと よみがなを いっしょに かこう</div>' : ''}</div></div>
     <div class="grid-area"><div class="grid" id="grid"></div></div>
     <div class="bar bottom">${toolsHTML()}<div class="row"><span id="res" class="big"></span><button id="go" class="primary">さいてん</button></div></div>`;
   $('#back').onclick = () => go('home');
   const area = $('.grid-area'), L = item.t.length, reps = S.cfg.reps;
-  const { s, per } = fit(reps, L, area.clientWidth - 12, area.clientHeight - 12);
-  const pad = Pad(), grid = $('#grid');
+  const Y = both ? item.y.length : 0;
+  // 一組的寬度（以漢字格為 1 單位）
+  const unitW = L + (both ? 0.25 + Y * YS : 0);
+  let best = { s: 0, per: 1 };
+  const W = area.clientWidth - 12, H = area.clientHeight - 12;
+  for (let per = 1; per <= reps; per++) {
+    const lines = Math.ceil(reps / per);
+    const sz = Math.min((W - (per - 1) * 14) / (per * unitW), (H - (lines - 1) * 10) / lines, 200);
+    if (sz > best.s) best = { s: Math.floor(sz), per };
+  }
+  const s = best.s, ys = Math.floor(s * YS);
+  const pad = Pad(), grid = $('#grid'), info = [];  // info: [cell, 筆畫數]
   let line;
   for (let r = 0; r < reps; r++) {
-    if (r % per === 0) { line = document.createElement('div'); line.className = 'line'; grid.appendChild(line); }
-    const grp = document.createElement('div'); grp.className = 'group';
-    for (let k = 0; k < L; k++) grp.appendChild(pad.make(s, { ch: item.t[k], ghost: r === 0 }).el);
+    if (r % best.per === 0) { line = document.createElement('div'); line.className = 'line'; grid.appendChild(line); }
+    const grp = document.createElement('div'); grp.className = 'group pair';
+    const kg = document.createElement('div'); kg.className = 'group';
+    for (let k = 0; k < L; k++) { const c = pad.make(s, { ch: item.t[k], ghost: r === 0 }); info.push([c, item.s[k]]); kg.appendChild(c.el); }
+    grp.appendChild(kg);
+    if (both) {
+      const yg = document.createElement('div'); yg.className = 'group yomi-group';
+      for (let k = 0; k < Y; k++) { const c = pad.make(ys, { ch: item.y[k], ghost: r === 0 }); info.push([c, (item.ys || [])[k] || 0]); yg.appendChild(c.el); }
+      grp.appendChild(yg);
+    }
     line.appendChild(grp);
   }
   bindTools(pad);
-  let scored = false;
+  let scored = null;
   $('#go').onclick = () => {
-    if (!scored) {
-      const scores = pad.cells.map((c, i) => scoreCell(c, strokesOf(item, i % L)));
-      pad.cells.forEach((c, i) => c.mark(scores[i], scores[i] >= 60));
+    if (scored === null) {
+      const scores = info.map(([c, e]) => scoreCell(c, e));
+      info.forEach(([c], i) => c.mark(scores[i], scores[i] >= S.cfg.markPass));
       const sc = Math.round(avg(scores));
       $('#res').textContent = `${sc}てん`;
       $('#go').textContent = 'つぎへ ▶';
       pad.lock(true); scored = sc;
       $('#clr').textContent = 'やりなおす';
-      $('#clr').onclick = () => { pad.clear(); pad.lock(false); scored = false; $('#res').textContent = ''; $('#go').textContent = 'さいてん'; $('#clr').textContent = 'けす'; bindTools(pad); };
+      $('#clr').onclick = () => { pad.clear(); pad.lock(false); scored = null; $('#res').textContent = ''; $('#go').textContent = 'さいてん'; $('#clr').textContent = 'けす'; bindTools(pad); };
       return;
     }
     d.pScores.push(scored);
@@ -418,7 +461,6 @@ function screenPractice() {
 }
 
 /* ---- テスト ---- */
-const PASS_CHAR = 55;
 function screenTest() {
   const d = S.day, idx = d.tRes.length;
   if (idx >= d.test.length) return go('testResult');
@@ -443,8 +485,8 @@ function screenTest() {
   $('#go').onclick = () => {
     if (checked === null) {
       const scores = pad.cells.map((c, i) => scoreCell(c, strokesOf(item, i)));
-      const ok = scores.every(x => x >= PASS_CHAR);
-      pad.cells.forEach((c, i) => c.mark(scores[i], scores[i] >= PASS_CHAR));
+      const ok = scores.every(x => x >= S.cfg.testPass);
+      pad.cells.forEach((c, i) => c.mark(scores[i], scores[i] >= S.cfg.testPass));
       pad.lock(true);
       $('#ans').innerHTML = ok ? '<b>○</b> せいかい！' : `<b>×</b> こたえ：<b>${esc(item.t)}</b>`;
       $('#go').textContent = 'つぎへ ▶';
@@ -509,7 +551,7 @@ function screenSentence() {
   let done = false;
   $('#go').onclick = () => {
     if (!done) {
-      const scores = scored.map(([c, e]) => { const x = scoreCell(c, e); c.mark(x, x >= 60); return x; });
+      const scores = scored.map(([c, e]) => { const x = scoreCell(c, e); c.mark(x, x >= S.cfg.markPass); return x; });
       const sc = Math.round(avg(scores));
       d.sScore = Math.max(d.sScore || 0, sc); petXP(5);
       if (!d.sentDone) { d.sentDone = true; petFood(1); }
@@ -572,8 +614,10 @@ function screenSettings() {
   <div class="settings zh grow">
     <section><h3>年級</h3>${opt('grade', [1, 2, 3, 4, 5, 6], g => g + ' 年級')}
       <div class="row"><span>一併複習低年級</span>${opt('review', [true, false], v => v ? '開' : '關')}</div>
-      <div class="row"><span>平假名・片假名</span>${opt('kana', [true, false], v => v ? '開' : '關')}</div>
+      <div class="row"><span>假名題比例</span>${opt('kanaRatio', [0, 10, 20, 30, 50], v => v ? v + '%' : '不出')}</div>
       <div class="small muted">變更後按「重新出今天的題目」才會套用到今天。</div></section>
+    <section><h3>練習方式</h3>${opt('mode', ['both', 'kanji'], v => ({ both: '漢字＋讀音假名一起寫', kanji: '只寫漢字' }[v]))}
+      <div class="small muted">「一起寫」：每一次都要寫漢字和它的讀音（例：山 → やま、買う → かう），讀音格比較小。</div></section>
     <section><h3>每日份量</h3>
       <div class="row"><span>練習題數</span>${opt('practiceN', [10, 20, 30])}</div>
       <div class="row"><span>每題寫幾次</span>${opt('reps', [5, 10])}</div>
@@ -581,11 +625,23 @@ function screenSettings() {
     <section><h3>零用錢</h3>
       <div class="row"><span>金額（円）</span>${opt('allowance', [50, 100, 200, 300, 500])}</div>
       <div class="row"><span>及格分數</span>${opt('pass', [70, 80, 90])}</div>
-      <div class="small muted">今日分數 = 練習平均 ×30% ＋ 測驗答對率 ×60% ＋ 例句 ×10%。三項都完成且達及格分數才會出現領取畫面。</div>
+      <div class="row"><span>分數比重</span>${opt('weights', ['30/60/10', '40/50/10', '50/40/10', '20/70/10', '34/33/33'])}</div>
+      <div class="small muted">比重順序：練習 / 測驗 / 例句。今日分數 = 練習平均 × 練習% ＋ 測驗答對率 × 測驗% ＋ 例句分數 × 例句%。三項都完成且達及格分數才會出現領取畫面。</div>
       <h3>領取紀錄</h3><div class="hist">${hist}</div></section>
+    <section><h3>評分</h3>
+      <div class="row"><span>嚴格度</span>${opt('strict', Object.keys(STRICT), v => STRICT[v].name)}</div>
+      <div class="row"><span>檢查筆畫數</span>${opt('strokeCheck', [true, false], v => v ? '開' : '關')}</div>
+      <div class="row"><span>練習格及格線</span>${opt('markPass', [40, 50, 60, 70, 80])}</div>
+      <div class="row"><span>測驗每字及格</span>${opt('testPass', [40, 50, 55, 60, 70, 80])}</div>
+      <div class="small muted">嚴格度決定字形要多像才給高分；筆畫數差太多會扣分（關掉就不扣）。練習格低於及格線的分數會反白顯示；測驗時每個字都要達到「測驗每字及格」才算答對。</div>
+      <h3>試寫看看</h3>
+      <div class="row"><span>要寫的字</span><input id="tryc" value="右" maxlength="1" style="font:inherit;font-size:28px;width:70px;text-align:center;border:3px solid #000;border-radius:10px">
+        <button id="tryclr">清除</button><button id="trygo" class="primary">評分</button></div>
+      <div class="row"><div id="trycell"></div><div id="tryres" class="big"></div></div>
+      <div class="small muted">可以讓孩子寫幾個字，看看目前設定給的分數是否合理，再調整嚴格度。</div></section>
     <section><h3>觸控筆</h3>${opt('input', ['auto', 'pen', 'any'], v => ({ auto: '自動（偵測到筆後忽略手指）', pen: '只用觸控筆', any: '手指也可以' }[v]))}</section>
     <section><h3>學習夥伴</h3>
-      <div class="pets">${PETS.map(p => `<button data-pet="${p.id}" class="${S.pet.type === p.id ? 'on' : ''}">${petSVG(p.id, 'normal', 1)}<span>${p.name}</span></button>`).join('')}</div>
+      <div class="pets">${PETS.map(p => `<button data-pet="${p.id}" class="${S.pet.type === p.id ? 'on' : ''}"><div class="pet">${petSVG(p.id, 'normal', 1)}</div><span>${p.name}</span></button>`).join('')}</div>
       <div class="row"><span>名字</span><input id="pname" value="${esc(S.pet.name)}" maxlength="8" style="font:inherit;font-size:22px;border:3px solid #000;border-radius:10px;padding:6px;width:200px"><button id="savename">儲存</button></div></section>
     <section><h3>學習狀況</h3><div>最近 14 天：</div><div class="hist">${log}</div><div>常錯的字：${esc(wrong)}</div></section>
     <section><h3>其他</h3>
@@ -594,15 +650,30 @@ function screenSettings() {
   $('#back').onclick = () => go('home');
   app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = b.dataset.v;
-    c[k] = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
-    save(); screenSettings();
+    c[k] = v === 'true' ? true : v === 'false' ? false : isNaN(+v) || v.includes('/') ? v : +v;
+    save(); applyScoring();
+    const y = $('.settings').scrollTop; screenSettings(); $('.settings').scrollTop = y;
   });
   app.querySelectorAll('[data-pet]').forEach(b => b.onclick = () => {
-    const old = PETS.find(p => p.id === S.pet.type).name;
+    const old = petInfo(S.pet.type).name;
     S.pet.type = b.dataset.pet;
-    if (S.pet.name === old) S.pet.name = PETS.find(p => p.id === S.pet.type).name;
+    if (S.pet.name === old) S.pet.name = petInfo(S.pet.type).name;
     save(); screenSettings();
   });
+  // 試寫
+  const tpad = Pad();
+  let tcell = tpad.make(180, { ch: '右' });
+  $('#trycell').appendChild(tcell.el);
+  $('#tryclr').onclick = () => { tpad.clear(); $('#tryres').textContent = ''; };
+  $('#trygo').onclick = () => {
+    const ch = ($('#tryc').value || '').trim().slice(0, 1);
+    if (!ch) return;
+    tcell.ch = ch;
+    const it = D.items.find(i => i.t === ch);
+    const sc = scoreCell(tcell, it ? it.s[0] : 0);
+    tcell.mark(sc, sc >= S.cfg.markPass);
+    $('#tryres').textContent = `${sc} 分`;
+  };
   $('#savename').onclick = () => { const v = $('#pname').value.trim(); if (v) { S.pet.name = v; save(); toast('OK'); } };
   $('#regen').onclick = () => {
     const dl = openModal('<div>今天的進度會清除並重新出題，確定嗎？</div><div class="row"><button id="y" class="primary">確定</button><button id="n">取消</button></div>');

@@ -75,6 +75,8 @@ def add(item):
         return
     seen.add(item['t'])
     item['s'] = [strokes(c) for c in item['t']]
+    if item.get('y'):
+        item['ys'] = [strokes(c) for c in item['y']]
     items.append(item)
 
 # kana（歸在一年級，可在設定中開關）
@@ -90,14 +92,17 @@ for g in range(1, 7):
     for c in grades[g]:
         info = src[c]
         kun = [r for r in info['kun'] if not r.startswith('-') and not r.endswith('-')]
-        plain_kun = [r for r in kun if '.' not in r]
+        plain_kun = [r for r in kun if '.' not in r and all('ぁ' <= x <= 'ゖ' for x in r)]
         on = [hira2kata(r) for r in info['on'] if not r.startswith('-') and not r.endswith('-')]
         disp = []
         for r in kun[:3]:
             disp.append(r.replace('.', '(') + (')' if '.' in r else ''))
         disp += on[:2]
+        # y：練習時跟漢字一起寫的讀音（訓讀優先，沒有就用音讀的平假名）
+        on_h = [r for r in info['on'] if not r.startswith('-') and not r.endswith('-')]
+        y = plain_kun[0] if plain_kun else (on_h[0] if on_h else kun[0].split('.')[0] if kun else '')
         add({'id': 'k:' + c, 'k': 'k', 't': c, 'r': '・'.join(disp), 'g': g,
-             'p': plain_kun[0] if plain_kun else ''})
+             'p': plain_kun[0] if plain_kun else '', 'y': y.replace('-', '')})
     # 送り仮名
     for c in grades[g]:
         n = 0
@@ -108,7 +113,7 @@ for g in range(1, 7):
             if not okuri or len(okuri) > 3 or not all('ぁ' <= x <= 'ゖ' for x in okuri):
                 continue
             word = c + okuri
-            add({'id': 'w:' + word, 'k': 'w', 't': word, 'r': stem + okuri, 'g': g, 'p': stem + okuri})
+            add({'id': 'w:' + word, 'k': 'w', 't': word, 'r': stem + okuri, 'g': g, 'p': stem + okuri, 'y': stem + okuri})
             n += 1
             if n >= 2:
                 break
@@ -119,7 +124,7 @@ for g, lst in COMPOUNDS.items():
         if mg is None or mg > g:
             print('WARN compound skipped', g, word, mg)
             continue
-        add({'id': 'c:' + word, 'k': 'c', 't': word, 'r': reading, 'g': g, 'p': reading})
+        add({'id': 'c:' + word, 'k': 'c', 't': word, 'r': reading, 'g': g, 'p': reading, 'y': reading})
 
 sentences = {}
 for g, lst in SENTENCES.items():
@@ -170,7 +175,7 @@ with open(OUT, 'w', encoding='utf8') as f:
 
 chars = set()
 for it in items:
-    chars.update(it['t']); chars.update(it['r']); chars.update(it['p'])
+    chars.update(it['t']); chars.update(it['r']); chars.update(it['p']); chars.update(it.get('y', ''))
 for g in sentences.values():
     for s in g:
         for a, b in s['segs']:
