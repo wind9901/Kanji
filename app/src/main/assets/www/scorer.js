@@ -170,10 +170,10 @@ const Scorer = (() => {
     return normalize(big, BIG, bctx);
   }
 
-  function similarity(ink, ch) {
+  function similarity(ink, ch, feat) {
     const r = ref(ch);
     if (!ink || !r) return 0;
-    let s = compare(features(thin(ink.m)), r.f);
+    let s = compare(feat || features(thin(ink.m)), r.f);
     // 長寬比差太多（例如把「口」寫成扁長）稍微扣分
     const ar = Math.abs(Math.log(ink.aspect / r.aspect));
     if (ar > 0.5) s *= Math.max(0.75, 1 - (ar - 0.5) * 0.4);
@@ -199,6 +199,42 @@ const Scorer = (() => {
     return toScore(similarity(ink, ch), strokes.length, expectedStrokes);
   }
 
+  // ---- 假名辨識：只要「認得出是哪個字」就算過 ----
+  const HIRA = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん';
+  const KATA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲンー';
+  const SMALL = { 'ぁ': 'あ', 'ぃ': 'い', 'ぅ': 'う', 'ぇ': 'え', 'ぉ': 'お', 'っ': 'つ', 'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'ゎ': 'わ',
+                  'ァ': 'ア', 'ィ': 'イ', 'ゥ': 'ウ', 'ェ': 'エ', 'ォ': 'オ', 'ッ': 'ツ', 'ャ': 'ヤ', 'ュ': 'ユ', 'ョ': 'ヨ', 'ヮ': 'ワ' };
+  // 濁音・半濁音・小字 → 清音（比對時當成同一個字）
+  function baseKana(ch) {
+    if (SMALL[ch]) return SMALL[ch];
+    const d = ch.normalize ? ch.normalize('NFD') : ch;
+    return d.length > 1 && (d[1] === '\u3099' || d[1] === '\u309a') ? d[0] : ch;
+  }
+  function isKanaChar(ch) { return /^[\u3041-\u3096\u30a1-\u30fa\u30fc]$/.test(ch); }
+  // 回傳 true（認得出來）/ false（看起來像別的字或空白）
+  function recognize(strokes, ch) {
+    if (!strokes || !strokes.length) return false;
+    const ink = inkFromStrokes(strokes);
+    if (!ink) return false;
+    const feat = features(thin(ink.m));
+    const target = baseKana(ch);
+    const set = /[\u30a1-\u30fc]/.test(target) ? KATA : HIRA;
+    const mine = similarity(ink, target, feat);
+    if (mine < 0.3) return false;
+    let better = 0;
+    for (const c of set) {
+      if (c === target) continue;
+      if (similarity(ink, c, feat) > mine + 0.01 && ++better >= 5) return false;
+    }
+    return true;
+  }
+  // 閒置時先把假名的標準字形算好，避免第一次評分卡頓
+  function warmup() {
+    const all = (HIRA + KATA).split('');
+    const step = () => { for (let i = 0; i < 8 && all.length; i++) ref(all.pop()); if (all.length) setTimeout(step, 30); };
+    setTimeout(step, 500);
+  }
+
   function configure(o) { Object.assign(CAL, o); }
-  return { score, similarity, inkFromCanvas, toScore, configure, CAL, ref };
+  return { score, similarity, inkFromCanvas, toScore, configure, CAL, ref, recognize, isKanaChar, warmup };
 })();
