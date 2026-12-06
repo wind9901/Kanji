@@ -1,18 +1,18 @@
-// 學習夥伴：圖示來自 Noto Emoji（Apache-2.0）與 Fluent Emoji（MIT），見 pets_data.js
+// 學習夥伴：寵物本體是手繪線稿 pets/<id>.png；心情・食物・裝飾圖示來自 Noto Emoji（Apache-2.0），見 pets_data.js
 'use strict';
 const PETS = [
-  { id: 'cat', name: 'ねこ', icon: 'cat-face', food: 'fish' },
-  { id: 'dog', name: 'いぬ', icon: 'dog-face', food: 'bone' },
-  { id: 'rabbit', name: 'うさぎ', icon: 'rabbit-face', food: 'carrot' },
-  { id: 'penguin', name: 'ペンギン', icon: 'penguin', food: 'fish' },
-  { id: 'hamster', name: 'ハムスター', icon: 'hamster', food: 'sunflower' },
-  { id: 'bear', name: 'くま', icon: 'bear', food: 'honey-pot' },
-  { id: 'panda', name: 'パンダ', icon: 'panda', food: 'pine-decoration' },
-  { id: 'fox', name: 'きつね', icon: 'fox', food: 'red-apple' },
-  { id: 'koala', name: 'コアラ', icon: 'koala', food: 'leafy-green' },
-  { id: 'chick', name: 'ひよこ', icon: 'front-facing-baby-chick', food: 'ear-of-corn' },
-  { id: 'unicorn', name: 'ユニコーン', icon: 'unicorn', food: 'strawberry' },
-  { id: 'frog', name: 'かえる', icon: 'frog', food: 'four-leaf-clover' },
+  { id: 'penguin', name: 'ペンギン', food: 'fish' },
+  { id: 'bear', name: 'くま', food: 'honey-pot' },
+  { id: 'cat', name: 'ねこ', food: 'fish' },
+  { id: 'fox', name: 'きつね', food: 'red-apple' },
+  { id: 'dog', name: 'いぬ', food: 'bone' },
+  { id: 'rabbit', name: 'うさぎ', food: 'carrot' },
+  { id: 'lion', name: 'ライオン', food: 'meat-on-bone' },
+  { id: 'elephant', name: 'ぞう', food: 'peanuts' },
+  { id: 'monkey', name: 'さる', food: 'banana' },
+  { id: 'giraffe', name: 'きりん', food: 'leafy-green' },
+  { id: 'squirrel', name: 'りす', food: 'chestnut' },
+  { id: 'pig', name: 'ぶた', food: 'ear-of-corn' },
 ];
 const petInfo = (type) => PETS.find(p => p.id === type) || PETS[0];
 const ICON = (name) => (window.PET_ICONS && PET_ICONS[name]) || '';
@@ -22,7 +22,7 @@ const ICON = (name) => (window.PET_ICONS && PET_ICONS[name]) || '';
 function petSVG(type, mood = 'normal', level = 1) {
   const p = petInfo(type);
   const ov = (name, cls) => `<div class="ov ${cls}">${ICON(name)}</div>`;
-  let h = `<div class="petwrap${mood === 'sleep' ? ' sleeping' : ''}"><div class="main">${ICON(p.icon)}</div>`;
+  let h = `<div class="petwrap${mood === 'sleep' ? ' sleeping' : ''}"><div class="main"><img src="pets/${p.id}.png" alt="${p.name}" draggable="false"></div>`;
   if (level >= 3) h += ov('ribbon', 'ov-bl');
   if (level >= 6) h += ov('glowing-star', 'ov-tl');
   if (level >= 10) h += ov('crown', 'ov-top');

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""從 Iconify 的 emoji 套件取出寵物與裝飾圖示，輸出 www/pets_data.js
+"""從 Iconify 的 emoji 套件取出心情・食物・裝飾圖示（寵物本體是 www/pets/*.png），輸出 www/pets_data.js
 
 用法: python3 tools/build_pets.py <noto icons.json> <fluent-emoji-flat icons.json>
   取得方式: npm pack @iconify-json/noto @iconify-json/fluent-emoji-flat
@@ -13,10 +13,6 @@ noto = json.load(open(sys.argv[1], encoding='utf8'))
 fluent = json.load(open(sys.argv[2], encoding='utf8'))
 
 NEED = {
-    # 寵物
-    'cat-face': 'noto', 'dog-face': 'noto', 'rabbit-face': 'noto', 'penguin': 'fluent', 'hamster': 'noto',
-    'bear': 'noto', 'panda': 'noto', 'fox': 'noto', 'koala': 'noto', 'front-facing-baby-chick': 'noto',
-    'tiger-face': 'noto', 'unicorn': 'noto', 'frog': 'noto',
     # 心情
     'sparkles': 'noto', 'two-hearts': 'noto', 'sweat-droplets': 'noto', 'zzz': 'noto', 'musical-notes': 'noto',
     # 等級裝飾
@@ -24,7 +20,7 @@ NEED = {
     # 食物
     'fish': 'noto', 'bone': 'noto', 'carrot': 'noto', 'sunflower': 'noto', 'honey-pot': 'noto', 'pine-decoration': 'noto',
     'red-apple': 'noto', 'leafy-green': 'noto', 'ear-of-corn': 'noto', 'meat-on-bone': 'noto', 'strawberry': 'noto',
-    'four-leaf-clover': 'noto', 'rice-ball': 'noto',
+    'four-leaf-clover': 'noto', 'rice-ball': 'noto', 'banana': 'noto', 'chestnut': 'noto', 'peanuts': 'noto',
 }
 out = {}
 for name, src in NEED.items():

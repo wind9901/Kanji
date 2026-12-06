@@ -14,7 +14,7 @@
 - **測驗模式**：每天必考 15 題，看讀音寫出漢字；寫錯的字之後在練習和測驗中出現率會提高
 - **每日一句**：上一行描寫、下一行自己寫
 - **零用錢**：練習、測驗、例句都完成，且今日分數 ≥ 80 分，就會出現「ごほうび」畫面；家長輸入 PIN 確認後蓋章並留下紀錄
-- **學習夥伴**：12 種（ねこ、いぬ、うさぎ、ペンギン、ハムスター、くま、パンダ、きつね、コアラ、ひよこ、ユニコーン、かえる），可以摸摸、餵飯、一起玩；練習中寵物只會在角落加油，無法互動。寫越多可以拿到飯和經驗值，Lv3 蝴蝶結、Lv6 星星、Lv10 皇冠；肚子餓、吃飯、玩耍、晚上想睡都有不同表情
+- **學習夥伴**：12 種手繪線稿動物（ペンギン、くま、ねこ、きつね、いぬ、うさぎ、ライオン、ぞう、さる、きりん、りす、ぶた），可以摸摸、餵飯、一起玩；練習中寵物只會在角落加油，無法互動。寫越多可以拿到飯和經驗值，Lv3 蝴蝶結、Lv6 星星、Lv10 皇冠；肚子餓、吃飯、玩耍、晚上想睡都有不同表情
 - **家長設定**（中文，PIN 預設 0000）：年級、每日份量、零用錢金額、及格分數、觸控筆模式、領取紀錄、常錯的字
 
 今日分數 ＝ 練習平均 ×30% ＋ 測驗答對率 ×60% ＋ 例句 ×10%（比重可在家長設定調整）
@@ -47,7 +47,8 @@ app/src/main/assets/www/   App 本體（HTML/JS，WebView 載入）
   app.js      畫面與流程、出題、寵物
   scorer.js   手寫評分（骨架化＋方向比對＋筆畫數）
   pets.js     寵物顯示與心情
-  pets_data.js 寵物圖示（自動產生，tools/build_pets.py）
+  pets/        寵物插圖（自動產生，tools/build_pet_images.py）
+  pets_data.js 心情・食物・裝飾圖示（自動產生，tools/build_pets.py）
   data.js     題庫（自動產生）
   fonts/      Klee One 教科書風字型（SIL OFL 1.1，已裁切）
 app/src/main/java/...      Android 外殼（WebView＋存檔）
@@ -60,7 +61,8 @@ tools/                     產生題庫與字型的腳本
 ## 授權與資料來源
 
 - 字型：Klee One © Fontworks Inc.（SIL Open Font License 1.1）
-- 寵物圖示：Noto Emoji © Google（Apache License 2.0）、Fluent Emoji（企鵝）© Microsoft（MIT License），透過 Iconify 套件取得
+- 寵物插圖：由使用者提供的手繪線稿（tools/pets_src/pets_sheet.png，以 tools/build_pet_images.py 切割）
+- 心情・食物・裝飾圖示：Noto Emoji © Google（Apache License 2.0），透過 Iconify 套件取得
 - 漢字讀音・筆畫：kanji-data（davidluzgouveia, MIT），源自 KANJIDIC
 - 學年配當：textlint-rule-ja-kyoiku-kanji（MIT）
 - 熟語・送假名詞・讀音：JMdict © Electronic Dictionary Research and Development Group（CC BY-SA 4.0），`tools/words.json` 與 `data.js` 中由其衍生的部分同樣以 CC BY-SA 4.0 提供，並依 2020 年學習指導要領把都道府縣用字調整到四年級

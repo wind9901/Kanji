@@ -29,7 +29,11 @@ function load() {
     if (s && s.v) {
       const d = defaults(); Object.assign(d, s); d.cfg = Object.assign(defaults().cfg, s.cfg || {});
       if (s.cfg && s.cfg.kana === false && s.cfg.kanaRatio === undefined) d.cfg.kanaRatio = 0;
-      if (d.pet && !PETS.some(p => p.id === d.pet.type)) d.pet.type = 'cat';
+      if (d.pet && !PETS.some(p => p.id === d.pet.type)) {  // 舊版的寵物已移除：換成ねこ
+        const OLD = { hamster: 'ハムスター', panda: 'パンダ', koala: 'コアラ', chick: 'ひよこ', unicorn: 'ユニコーン', frog: 'かえる' };
+        if (d.pet.name === OLD[d.pet.type]) d.pet.name = 'ねこ';
+        d.pet.type = 'cat';
+      }
       if (s.cfg && s.cfg.strict && s.cfg.strictV === undefined) d.cfg.strictV = { easy: 27, std: 40, strict: 52, vstrict: 63 }[s.cfg.strict] || 40;
       return d;
     }
