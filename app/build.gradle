@@ -3,18 +3,18 @@ plugins {
 }
 
 android {
-    namespace 'com.wind9901.kanjinote'
+    namespace 'com.wind9901.inkkids'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.wind9901.kanjinote'
+        applicationId 'com.wind9901.inkkids'
         minSdk 26
         targetSdk 35
         versionCode 1
         versionName '1.0'
     }
 
-    // 固定簽章：每次重新打包的 APK 都能直接覆蓋安裝，學習紀錄不會因為換簽章而遺失
+    // 固定簽章：之後每次重新打包的 APK 都能直接覆蓋安裝，練習紀錄不會消失
     signingConfigs {
         shared {
             storeFile file('kanjinote.keystore')
@@ -35,5 +35,9 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 }

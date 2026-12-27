@@ -1,14 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 108x108 前景：練習格（十字線）+ 鉛筆 -->
+<!-- 108x108 前景：黃帽子學生 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#000000" android:strokeWidth="4" android:fillColor="#FFFFFF"
-        android:pathData="M30,30 L78,30 L78,78 L30,78 Z" />
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:pathData="M54,32 L54,76 M32,54 L76,54" />
-    <path android:strokeColor="#000000" android:strokeWidth="4" android:strokeLineCap="round"
-        android:pathData="M40,46 L66,46 M53,38 L53,70 M44,70 L62,70" />
-    <path android:fillColor="#000000"
-        android:pathData="M70,60 L80,50 L86,56 L76,66 Z M68,62 L74,68 L66,70 Z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,38 a20,20 0 1,0 0.01,0 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#F7CA18"
+        android:pathData="M34,53 C34,28 74,28 74,53 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="3" />
+    <path
+        android:pathData="M29,53 L79,53"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M46,59 a2.6,2.6 0 1,0 0.01,0 Z M62,59 a2.6,2.6 0 1,0 0.01,0 Z" />
+    <path
+        android:pathData="M47,69 Q54,75 61,69"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
 </vector>
