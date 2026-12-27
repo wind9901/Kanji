@@ -2,7 +2,8 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -27,18 +28,20 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Rename
-        run: cp app/build/outputs/apk/release/app-release.apk KanjiNote.apk
+        run: cp app/build/outputs/apk/release/app-release.apk InkKids.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KanjiNote-apk
-          path: KanjiNote.apk
+          name: InkKids-apk
+          path: InkKids.apk
 
       # 發佈到 Releases，Boox 的瀏覽器可以直接下載：
-      # https://github.com/<帳號>/<repo>/releases/latest/download/KanjiNote.apk
+      # https://github.com/<帳號>/<repo>/releases/latest/download/InkKids.apk
+      # 舊版 かんじノート 的 APK 留在標籤 latest 的 Release，這裡用另一個標籤，不會動到它
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest KanjiNote.apk --title "かんじノート 最新版" --notes "自動建置 ${GITHUB_SHA::7}" --latest
+          gh release delete inkkids --yes --cleanup-tag || true
+          gh release create inkkids InkKids.apk --target "$GITHUB_SHA" --title "墨墨學堂 最新版" --notes "自動建置 ${GITHUB_SHA::7}" --latest
